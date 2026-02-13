@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Метроном — рандомный режим BPM</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0; padding: 20px;
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(145deg, #1a1a2e, #16213e);
+            min-height: 100vh;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .metronome {
+            max-width: 500px; width: 100%;
+            background: rgba(20, 20, 35, 0.9); backdrop-filter: blur(12px);
+            padding: 2rem 2.5rem; border-radius: 24px;
+            border: 1px solid rgba(255,255,255,0.15);
+            box-shadow: 0 15px 35px rgba(0,0,0,0.7);
+            color: white;
+        }
+        h1 {
+            font-size: 1.8rem; margin: 0 0 15px 0;
+            color: #ffd966; text-shadow: 0 0 10px rgba(255,200,50,0.3);
+            text-align: center;
+        }
+        .bpm-panel { margin: 20px 0; }
+        .bpm-label {
+            font-size: 1.3rem;
+            display: flex; justify-content: space-between; align-items: baseline;
+        }
+        #bpmValue {
+            font-size: 2.2rem; font-weight: bold; color: #a3e4d7;
+            background: rgba(0,0,0,0.4); padding: 0.2rem 0.8rem; border-radius: 40px;
+        }
+        input[type=range] {
+            width: 100%; margin: 15px 0;
+            -webkit-appearance: none; background: transparent;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            height: 10px; background: #3e3e5e; border-radius: 5px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none; width: 26px; height: 26px;
+            background: #ffb347; border-radius: 50%; margin-top: -8px;
+            cursor: pointer; box-shadow: 0 0 20px #ffb347;
+            border: 2px solid white; transition: 0.1s;
+        }
+        input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.2); }
+        .controls {
+            display: flex; gap: 20px; justify-content: center;
+            margin: 25px 0 15px;
+        }
+        button {
+            background: #5a5a8a; color: white; border: none;
+            padding: 12px 30px; font-size: 1.3rem; border-radius: 50px;
+            cursor: pointer; font-weight: bold; transition: 0.2s;
+            box-shadow: 0 5px 0 #2a2a4a; border: 1px solid rgba(255,255,255,0.2);
+            flex: 1;
+        }
+        button:hover {
+            background: #6f6fa0; transform: translateY(-2px);
+            box-shadow: 0 8px 0 #2a2a4a;
+        }
+        button:active {
+            transform: translateY(5px); box-shadow: 0 2px 0 #2a2a4a;
+        }
+        .timer {
+            background: rgba(255, 180, 70, 0.2); padding: 12px 15px;
+            border-radius: 40px; margin: 20px 0 0; font-size: 1.2rem;
+            border: 1px solid rgba(255,180,70,0.6);
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .timer-label { color: #ffb347; font-weight: bold; }
+        #countdownDisplay {
+            font-size: 2rem; font-weight: 800; color: #ffd966;
+            background: rgba(0,0,0,0.4); padding: 0.1rem 0.8rem; border-radius: 40px;
+            font-family: monospace;
+        }
+        .stats {
+            margin-top: 15px; font-size: 0.9rem; color: #aaa;
+            background: rgba(0,0,0,0.3); padding: 10px; border-radius: 30px;
+            text-align: center;
+        }
+        footer {
+            margin-top: 25px; font-size: 0.75rem; color: #aaa; text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div class="metronome">
+        <h1>🎛️ BPM МЕТРОНОМ (рандомный режим)</h1>
+        <div class="bpm-panel">
+            <div class="bpm-label">
+                <span>ТЕМП (BPM)</span>
+                <span id="bpmValue">120</span>
+            </div>
+            <input type="range" id="bpmSlider" min="40" max="180" value="120" step="1">
+        </div>
+        <div class="controls">
+            <button id="startBtn">▶ СТАРТ</button>
+            <button id="stopBtn">⏹ СТОП</button>
+        </div>
+        <div class="timer">
+            <span class="timer-label">⏱️ Следующая смена BPM через</span>
+            <span id="countdownDisplay">30</span>
+            <span>сек</span>
+        </div>
+        <div class="stats">
+            ⚡ Случайный BPM: 60% до 120 • 40% выше 120<br>
+            <span>меняется каждые 30 секунд</span>
+        </div>
+        <footer>🎵 Простой метроном • рандомный режим</footer>
+    </div>
+
+    <script>
+        (function() {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            let audioCtx = null;
+            let isPlaying = false;
+            let bpm = 120;
+            let nextNoteTime = 0;
+            const scheduleAheadTime = 0.1;
+            let schedulerTimerID = null;
+            const CHANGE_INTERVAL = 30;
+            let secondsLeft = CHANGE_INTERVAL;
+            let countdownTimerID = null;
+            
+            const bpmSlider = document.getElementById('bpmSlider');
+            const bpmValue = document.getElementById('bpmValue');
+            const startBtn = document.getElementById('startBtn');
+            const stopBtn = document.getElementById('stopBtn');
+            const countdownDisplay = document.getElementById('countdownDisplay');
+            
+            function playBeat(time) {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.value = 800;
+                gain.gain.setValueAtTime(0.25, time);
+                gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.05);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(time);
+                osc.stop(time + 0.05);
+            }
+            
+            function changeBpmRandom() {
+                if (!isPlaying) return;
+                let newBpm;
+                const rand = Math.random();
+                if (rand < 0.6) {
+                    newBpm = Math.floor(Math.random() * (120 - 40 + 1)) + 40;
+                } else {
+                    newBpm = Math.floor(Math.random() * (180 - 121 + 1)) + 121;
+                }
+                if (newBpm === bpm) {
+                    newBpm = (newBpm + 3) > 180 ? newBpm - 3 : newBpm + 3;
+                }
+                bpm = newBpm;
+                updateUIFromBpm();
+            }
+            
+            function updateUIFromBpm() {
+                bpmValue.textContent = bpm;
+                bpmSlider.value = bpm;
+            }
+            
+            function updateCountdownDisplay() {
+                countdownDisplay.textContent = secondsLeft;
+            }
+            
+            function countdownTick() {
+                if (!isPlaying) return;
+                secondsLeft--;
+                updateCountdownDisplay();
+                if (secondsLeft <= 0) {
+                    changeBpmRandom();
+                    secondsLeft = CHANGE_INTERVAL;
+                    updateCountdownDisplay();
+                }
+            }
+            
+            function scheduler() {
+                if (!isPlaying) return;
+                while (nextNoteTime < audioCtx.currentTime + scheduleAheadTime) {
+                    playBeat(nextNoteTime);
+                    nextNoteTime += 60.0 / bpm;
+                }
+                schedulerTimerID = setTimeout(scheduler, 25);
+            }
+            
+            async function startMetronome() {
+                if (isPlaying) return;
+                if (!audioCtx) audioCtx = new AudioContext();
+                if (audioCtx.state === 'suspended') await audioCtx.resume();
+                if (audioCtx.state !== 'running') {
+                    alert('Не удалось запустить аудио. Нажми СТАРТ ещё раз.');
+                    return;
+                }
+                isPlaying = true;
+                nextNoteTime = audioCtx.currentTime;
+                scheduler();
+                secondsLeft = CHANGE_INTERVAL;
+                updateCountdownDisplay();
+                if (countdownTimerID) clearInterval(countdownTimerID);
+                countdownTimerID = setInterval(countdownTick, 1000);
+            }
+            
+            function stopMetronome() {
+                isPlaying = false;
+                if (schedulerTimerID) {
+                    clearTimeout(schedulerTimerID);
+                    schedulerTimerID = null;
+                }
+                if (countdownTimerID) {
+                    clearInterval(countdownTimerID);
+                    countdownTimerID = null;
+                }
+                secondsLeft = CHANGE_INTERVAL;
+                updateCountdownDisplay();
+            }
+            
+            bpmSlider.addEventListener('input', function() {
+                bpm = parseInt(bpmSlider.value);
+                bpmValue.textContent = bpm;
+            });
+            
+            startBtn.addEventListener('click', startMetronome);
+            stopBtn.addEventListener('click', stopMetronome);
+            
+            updateUIFromBpm();
+            updateCountdownDisplay();
+            
+            window.addEventListener('beforeunload', function() {
+                if (isPlaying) stopMetronome();
+                if (audioCtx && audioCtx.state !== 'closed') audioCtx.close();
+            });
+        })();
+    </script>
+</body>
+</html>
